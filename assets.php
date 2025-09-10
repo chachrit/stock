@@ -31,7 +31,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $warranty_end_date = $_POST['warranty_end_date'] ?: null;
         $status = $_POST['status'];
         $cabinet_id = $_POST['cabinet_id'] ?: null;
-        $slot_id = $_POST['slot_id'] ?: null;
         $description = sanitize($_POST['description']);
         
         try {
@@ -46,14 +45,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt = $db->prepare("
                     INSERT INTO assets (asset_code, asset_name, asset_type_id, brand, model, serial_number, 
                                       purchase_date, purchase_price, warranty_end_date, status, 
-                                      current_location_cabinet_id, current_location_slot_id, description)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      current_location_cabinet_id, description)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ");
-                $stmt->execute([$asset_code, $asset_name, $asset_type_id, $brand, $model, $serial_number, 
+                $stmt->execute([$asset_code, $asset_name, $asset_type_id, $brand, $model, $serial_number,
                                $purchase_date, $purchase_price, $warranty_end_date, $status, 
-                               $cabinet_id, $slot_id, $description]);
-                
-                // อัพเดทสถานะช่องจัดเก็บ
+                               $cabinet_id, $description]);                // อัพเดทสถานะช่องจัดเก็บ
                 if ($slot_id && $status === 'available') {
                     $stmt = $db->prepare("UPDATE storage_slots SET is_occupied = 1 WHERE id = ?");
                     $stmt->execute([$slot_id]);
@@ -65,32 +62,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = $_POST['id'];
                 
                 // ดึงข้อมูลเดิม
-                $stmt = $db->prepare("SELECT current_location_slot_id FROM assets WHERE id = ?");
-                $stmt->execute([$id]);
-                $old_asset = $stmt->fetch();
-                
                 $stmt = $db->prepare("
                     UPDATE assets SET asset_code = ?, asset_name = ?, asset_type_id = ?, brand = ?, model = ?, 
                                     serial_number = ?, purchase_date = ?, purchase_price = ?, warranty_end_date = ?, 
-                                    status = ?, current_location_cabinet_id = ?, current_location_slot_id = ?, 
+                                    status = ?, current_location_cabinet_id = ?, 
                                     description = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 ");
                 $stmt->execute([$asset_code, $asset_name, $asset_type_id, $brand, $model, $serial_number, 
                                $purchase_date, $purchase_price, $warranty_end_date, $status, 
-                               $cabinet_id, $slot_id, $description, $id]);
-                
-                // อัพเดทสถานะช่องเดิม
-                if ($old_asset['current_location_slot_id']) {
-                    $stmt = $db->prepare("UPDATE storage_slots SET is_occupied = 0 WHERE id = ?");
-                    $stmt->execute([$old_asset['current_location_slot_id']]);
-                }
-                
-                // อัพเดทสถานะช่องใหม่
-                if ($slot_id && $status === 'available') {
-                    $stmt = $db->prepare("UPDATE storage_slots SET is_occupied = 1 WHERE id = ?");
-                    $stmt->execute([$slot_id]);
-                }
+                               $cabinet_id, $description, $id]);
                 
                 $message = 'แก้ไขทรัพสินสำเร็จ';
                 $action = 'list';
@@ -106,20 +87,9 @@ if ($action === 'delete' && isset($_GET['id'])) {
     try {
         $id = $_GET['id'];
         
-        // ดึงข้อมูลทรัพสิน
-        $stmt = $db->prepare("SELECT current_location_slot_id FROM assets WHERE id = ?");
-        $stmt->execute([$id]);
-        $asset = $stmt->fetch();
-        
         // ลบทรัพสิน
         $stmt = $db->prepare("DELETE FROM assets WHERE id = ?");
         $stmt->execute([$id]);
-        
-        // อัพเดทสถานะช่องจัดเก็บ
-        if ($asset['current_location_slot_id']) {
-            $stmt = $db->prepare("UPDATE storage_slots SET is_occupied = 0 WHERE id = ?");
-            $stmt->execute([$asset['current_location_slot_id']]);
-        }
         
         $message = 'ลบทรัพสินสำเร็จ';
         $action = 'list';
@@ -132,11 +102,10 @@ if ($action === 'delete' && isset($_GET['id'])) {
 $edit_asset = null;
 if ($action === 'edit' && isset($_GET['id'])) {
     $stmt = $db->prepare("
-        SELECT a.*, at.name as type_name, sc.cabinet_name, ss.slot_name
+        SELECT a.*, at.name as type_name, sc.cabinet_name
         FROM assets a
         LEFT JOIN asset_types at ON a.asset_type_id = at.id
         LEFT JOIN storage_cabinets sc ON a.current_location_cabinet_id = sc.id
-        LEFT JOIN storage_slots ss ON a.current_location_slot_id = ss.id
         WHERE a.id = ?
     ");
     $stmt->execute([$_GET['id']]);
@@ -171,12 +140,11 @@ if ($status_filter) {
 $where_clause = !empty($where_conditions) ? 'WHERE ' . implode(' AND ', $where_conditions) : '';
 
 $stmt = $db->prepare("
-    SELECT a.*, at.name as type_name, sc.cabinet_name, ss.slot_name,
+    SELECT a.*, at.name as type_name, sc.cabinet_name,
            atr.employee_name as borrower_name
     FROM assets a
     LEFT JOIN asset_types at ON a.asset_type_id = at.id
     LEFT JOIN storage_cabinets sc ON a.current_location_cabinet_id = sc.id
-    LEFT JOIN storage_slots ss ON a.current_location_slot_id = ss.id
     LEFT JOIN asset_transactions atr ON a.id = atr.asset_id 
         AND atr.transaction_type = 'checkout' 
         AND atr.actual_return_date IS NULL
@@ -332,7 +300,6 @@ ob_start();
                         <td class="px-6 py-4 whitespace-nowrap">
                             <?php if ($asset['cabinet_name']): ?>
                             <div class="text-sm text-gray-900"><?php echo htmlspecialchars($asset['cabinet_name']); ?></div>
-                            <div class="text-sm text-gray-500"><?php echo htmlspecialchars($asset['slot_name']); ?></div>
                             <?php else: ?>
                             <span class="text-sm text-gray-500">-</span>
                             <?php endif; ?>
@@ -496,13 +463,6 @@ ob_start();
                         <?php endforeach; ?>
                     </select>
                 </div>
-
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">ช่องจัดเก็บ</label>
-                    <select name="slot_id" id="slot_id" class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="">เลือกช่องจัดเก็บ</option>
-                    </select>
-                </div>
             </div>
 
             <div>
@@ -525,35 +485,37 @@ ob_start();
 </div>
 
 <script>
-// โหลดช่องจัดเก็บเมื่อเลือกตู้
-document.getElementById('cabinet_id').addEventListener('change', function() {
-    const cabinetId = this.value;
-    const slotSelect = document.getElementById('slot_id');
+// ฟังก์ชันโหลดสถานที่จัดเก็บเมื่อเลือกโลเคชั่น
+document.getElementById('location_id').addEventListener('change', function() {
+    const locationId = this.value;
+    const storageSelect = document.getElementById('storage_id');
     
-    slotSelect.innerHTML = '<option value="">เลือกช่องจัดเก็บ</option>';
+    // Clear storage options
+    storageSelect.innerHTML = '<option value="">เลือกสถานที่จัดเก็บ</option>';
     
-    if (cabinetId) {
-        fetch(`get_slots.php?cabinet_id=${cabinetId}`)
+    if (locationId) {
+        // Fetch storage cabinets for selected location
+        fetch('get_storage.php?location_id=' + locationId)
             .then(response => response.json())
             .then(data => {
-                data.forEach(slot => {
-                    if (!slot.is_occupied || slot.id == <?php echo $edit_asset ? $edit_asset['current_location_slot_id'] : 0; ?>) {
-                        const option = document.createElement('option');
-                        option.value = slot.id;
-                        option.textContent = slot.slot_name;
-                        if (slot.id == <?php echo $edit_asset ? $edit_asset['current_location_slot_id'] : 0; ?>) {
-                            option.selected = true;
-                        }
-                        slotSelect.appendChild(option);
+                data.forEach(storage => {
+                    const option = document.createElement('option');
+                    option.value = storage.id;
+                    option.textContent = storage.name;
+                    <?php if ($edit_asset && $edit_asset['storage_id']): ?>
+                    if (storage.id == <?php echo $edit_asset['storage_id']; ?>) {
+                        option.selected = true;
                     }
+                    <?php endif; ?>
+                    storageSelect.appendChild(option);
                 });
             });
     }
 });
 
-// โหลดช่องเมื่อเริ่มต้น (สำหรับการแก้ไข)
-<?php if ($edit_asset && $edit_asset['current_location_cabinet_id']): ?>
-document.getElementById('cabinet_id').dispatchEvent(new Event('change'));
+// โหลดสถานที่จัดเก็บเมื่อเริ่มต้น (สำหรับการแก้ไข)
+<?php if ($edit_asset && $edit_asset['location_id']): ?>
+document.getElementById('location_id').dispatchEvent(new Event('change'));
 <?php endif; ?>
 </script>
 

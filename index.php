@@ -37,13 +37,16 @@ $stmt = $db->prepare("
 $stmt->execute();
 $recent_checkouts = $stmt->fetchAll();
 
-// ตู้จัดเก็บและสถานะช่อง
+// ตู้จัดเก็บและจำนวนทรัพสิน
 $stmt = $db->prepare("
-    SELECT sc.cabinet_name, sc.total_slots,
-           SUM(CASE WHEN ss.is_occupied = 1 THEN 1 ELSE 0 END) as occupied_slots
+    SELECT sc.name as cabinet_name, 
+           COUNT(a.id) as asset_count,
+           d.dept_name as location_name
     FROM storage_cabinets sc
-    LEFT JOIN storage_slots ss ON sc.id = ss.cabinet_id
-    GROUP BY sc.id, sc.cabinet_name, sc.total_slots
+    LEFT JOIN assets a ON sc.id = a.current_location_cabinet_id AND a.status NOT IN ('disposed')
+    LEFT JOIN departments d ON sc.location_id = d.id
+    GROUP BY sc.id, sc.name, d.dept_name
+    ORDER BY d.dept_name, sc.name
 ");
 $stmt->execute();
 $cabinet_status = $stmt->fetchAll();
@@ -172,18 +175,15 @@ ob_start();
             <?php else: ?>
             <div class="space-y-4">
                 <?php foreach ($cabinet_status as $cabinet): ?>
-                <?php
-                $occupied = $cabinet['occupied_slots'];
-                $total = $cabinet['total_slots'];
-                $percentage = $total > 0 ? ($occupied / $total) * 100 : 0;
-                ?>
-                <div>
-                    <div class="flex justify-between items-center mb-2">
+                <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                    <div>
                         <span class="text-sm font-medium text-gray-900"><?php echo htmlspecialchars($cabinet['cabinet_name']); ?></span>
-                        <span class="text-sm text-gray-600"><?php echo $occupied; ?>/<?php echo $total; ?> ช่อง</span>
+                        <p class="text-xs text-gray-600"><?php echo htmlspecialchars($cabinet['location_name'] ?? 'ไม่ระบุแผนก'); ?></p>
                     </div>
-                    <div class="w-full bg-gray-200 rounded-full h-2">
-                        <div class="bg-indigo-600 h-2 rounded-full" style="width: <?php echo $percentage; ?>%"></div>
+                    <div class="text-right">
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                            <?php echo $cabinet['asset_count']; ?> รายการ
+                        </span>
                     </div>
                 </div>
                 <?php endforeach; ?>

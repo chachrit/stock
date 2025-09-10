@@ -203,11 +203,11 @@ ob_start();
     $stmt = $db->prepare("
         SELECT a.asset_code, a.asset_name, at.name as type_name, a.brand, a.model, 
                a.serial_number, a.purchase_date, a.purchase_price, a.status,
-               sc.cabinet_name, ss.slot_name
+               sc.name as cabinet_name, d.dept_name as location_name
         FROM assets a
         LEFT JOIN asset_types at ON a.asset_type_id = at.id
         LEFT JOIN storage_cabinets sc ON a.current_location_cabinet_id = sc.id
-        LEFT JOIN storage_slots ss ON a.current_location_slot_id = ss.id
+        LEFT JOIN departments d ON sc.location_id = d.id
         ORDER BY a.asset_code
     ");
     $stmt->execute();
@@ -259,7 +259,10 @@ ob_start();
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                             <?php if ($asset['cabinet_name']): ?>
-                            <?php echo htmlspecialchars($asset['cabinet_name'] . ' - ' . $asset['slot_name']); ?>
+                            <?php echo htmlspecialchars($asset['cabinet_name']); ?>
+                            <?php if ($asset['location_name']): ?>
+                            <br><small class="text-gray-400"><?php echo htmlspecialchars($asset['location_name']); ?></small>
+                            <?php endif; ?>
                             <?php else: ?>
                             -
                             <?php endif; ?>
@@ -376,27 +379,28 @@ ob_start();
     <!-- รายงานการจัดเก็บ -->
     <?php
     $stmt = $db->prepare("
-        SELECT sc.cabinet_code, sc.cabinet_name, sc.location, sc.total_slots,
-               COUNT(ss.id) as created_slots,
-               SUM(CASE WHEN ss.is_occupied = 1 THEN 1 ELSE 0 END) as occupied_slots,
-               SUM(CASE WHEN ss.is_occupied = 0 THEN 1 ELSE 0 END) as available_slots
+        SELECT sc.name as cabinet_name, d.dept_name as location_name,
+               COUNT(a.id) as asset_count,
+               sc.description
         FROM storage_cabinets sc
-        LEFT JOIN storage_slots ss ON sc.id = ss.cabinet_id
+        LEFT JOIN departments d ON sc.location_id = d.id
+        LEFT JOIN assets a ON sc.id = a.current_location_cabinet_id AND a.status NOT IN ('disposed')
         GROUP BY sc.id
-        ORDER BY sc.cabinet_code
+        ORDER BY d.dept_name, sc.name
     ");
     $stmt->execute();
     $cabinet_stats = $stmt->fetchAll();
 
     // รายละเอียดการจัดเก็บ
     $stmt = $db->prepare("
-        SELECT sc.cabinet_name, ss.slot_name, a.asset_code, a.asset_name, at.name as type_name
-        FROM storage_slots ss
-        JOIN storage_cabinets sc ON ss.cabinet_id = sc.id
-        LEFT JOIN assets a ON ss.id = a.current_location_slot_id
+        SELECT sc.name as cabinet_name, d.dept_name as location_name, 
+               a.asset_code, a.asset_name, at.name as type_name
+        FROM storage_cabinets sc
+        LEFT JOIN departments d ON sc.location_id = d.id
+        LEFT JOIN assets a ON sc.id = a.current_location_cabinet_id AND a.status NOT IN ('disposed')
         LEFT JOIN asset_types at ON a.asset_type_id = at.id
-        WHERE ss.is_occupied = 1
-        ORDER BY sc.cabinet_code, ss.slot_number
+        WHERE a.id IS NOT NULL
+        ORDER BY d.dept_name, sc.name, a.asset_code
     ");
     $stmt->execute();
     $storage_details = $stmt->fetchAll();
@@ -412,47 +416,28 @@ ob_start();
                 <table class="min-w-full divide-y divide-gray-200">
                     <thead class="bg-gray-50">
                         <tr>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">รหัสตู้</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ชื่อตู้</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ตำแหน่ง</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ช่องทั้งหมด</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ช่องใช้งาน</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ช่องว่าง</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">% การใช้งาน</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">แผนก/ตำแหน่ง</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">จำนวนทรัพสิน</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">คำอธิบาย</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         <?php foreach ($cabinet_stats as $cabinet): ?>
-                        <?php
-                        $usage_percentage = $cabinet['created_slots'] > 0 ? 
-                            ($cabinet['occupied_slots'] / $cabinet['created_slots']) * 100 : 0;
-                        ?>
                         <tr>
                             <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                                <?php echo htmlspecialchars($cabinet['cabinet_code']); ?>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 <?php echo htmlspecialchars($cabinet['cabinet_name']); ?>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <?php echo htmlspecialchars($cabinet['location']); ?>
+                                <?php echo htmlspecialchars($cabinet['location_name'] ?? 'ไม่ระบุ'); ?>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <?php echo number_format($cabinet['created_slots']); ?>
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                    <?php echo number_format($cabinet['asset_count']); ?> รายการ
+                                </span>
                             </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <?php echo number_format($cabinet['occupied_slots']); ?>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <?php echo number_format($cabinet['available_slots']); ?>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <div class="flex items-center">
-                                    <div class="w-16 bg-gray-200 rounded-full h-2 mr-2">
-                                        <div class="bg-indigo-600 h-2 rounded-full" style="width: <?php echo $usage_percentage; ?>%"></div>
-                                    </div>
-                                    <span><?php echo number_format($usage_percentage, 1); ?>%</span>
-                                </div>
+                            <td class="px-6 py-4 text-sm text-gray-500">
+                                <?php echo htmlspecialchars($cabinet['description'] ?? 'ไม่มีคำอธิบาย'); ?>
                             </td>
                         </tr>
                         <?php endforeach; ?>
@@ -484,13 +469,13 @@ ob_start();
                                 <?php echo htmlspecialchars($detail['cabinet_name']); ?>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <?php echo htmlspecialchars($detail['slot_name']); ?>
+                                <?php echo htmlspecialchars($detail['location_name'] ?? 'ไม่ระบุ'); ?>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <?php echo htmlspecialchars($detail['asset_code']); ?>
+                                <?php echo htmlspecialchars($detail['asset_code'] ?? '-'); ?>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                <?php echo htmlspecialchars($detail['asset_name']); ?>
+                                <?php echo htmlspecialchars($detail['asset_name'] ?? '-'); ?>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                 <?php echo htmlspecialchars($detail['type_name']); ?>
