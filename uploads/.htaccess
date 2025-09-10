@@ -1,0 +1,14 @@
+# ป้องกันการเรียกใช้ไฟล์ PHP ในโฟลเดอร์ uploads
+<Files "*.php">
+    Order Deny,Allow
+    Deny from all
+</Files>
+
+# อนุญาตเฉพาะไฟล์ที่ปลอดภัย
+<FilesMatch "\.(csv|xlsx|xls)$">
+    Order Allow,Deny
+    Allow from all
+</FilesMatch>
+
+# ป้องกันการแสดงรายการไฟล์
+Options -Indexes
