@@ -49,12 +49,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'checkout') {
         $stmt = $db->prepare("UPDATE assets SET status = 'in_use' WHERE id = ?");
         $stmt->execute([$asset_id]);
         
-        // อัพเดทสถานะช่องจัดเก็บ
-        $stmt = $db->prepare("UPDATE storage_slots SET is_occupied = 0 WHERE id = (SELECT current_location_slot_id FROM assets WHERE id = ?)");
-        $stmt->execute([$asset_id]);
-        
-        // ลบข้อมูลตำแหน่งจากทรัพสิน
-        $stmt = $db->prepare("UPDATE assets SET current_location_cabinet_id = NULL, current_location_slot_id = NULL WHERE id = ?");
+        // ลบข้อมูลตำแหน่งจากทรัพสิน (เอาออกจากตู้)
+        $stmt = $db->prepare("UPDATE assets SET current_location_cabinet_id = NULL WHERE id = ?");
         $stmt->execute([$asset_id]);
         
         $db->commit();
@@ -117,7 +113,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'checkin') {
     $return_condition = sanitize($_POST['return_condition']);
     $return_notes = sanitize($_POST['return_notes']);
     $cabinet_id = $_POST['cabinet_id'] ?: null;
-    $slot_id = $_POST['slot_id'] ?: null;
     $asset_status = $_POST['asset_status'];
     
     try {
@@ -148,14 +143,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'checkin') {
         $stmt->execute([$return_condition, $transaction_id]);
         
         // อัพเดทสถานะทรัพสิน
-        $stmt = $db->prepare("UPDATE assets SET status = ?, current_location_cabinet_id = ?, current_location_slot_id = ? WHERE id = ?");
-        $stmt->execute([$asset_status, $cabinet_id, $slot_id, $transaction['asset_id']]);
-        
-        // อัพเดทสถานะช่องจัดเก็บ
-        if ($slot_id && $asset_status === 'available') {
-            $stmt = $db->prepare("UPDATE storage_slots SET is_occupied = 1 WHERE id = ?");
-            $stmt->execute([$slot_id]);
-        }
+        $stmt = $db->prepare("UPDATE assets SET status = ?, current_location_cabinet_id = ? WHERE id = ?");
+        $stmt->execute([$asset_status, $cabinet_id, $transaction['asset_id']]);
         
         $db->commit();
         $message = 'คืนทรัพสินสำเร็จ';
@@ -700,13 +689,6 @@ ob_start();
                         <?php endforeach; ?>
                     </select>
                 </div>
-
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">ช่องจัดเก็บ</label>
-                    <select name="slot_id" id="slot_id" class="w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="">เลือกช่องจัดเก็บ</option>
-                    </select>
-                </div>
             </div>
 
             <div>
@@ -740,24 +722,6 @@ ob_start();
 // โหลดช่องจัดเก็บเมื่อเลือกตู้ (สำหรับการคืน)
 document.getElementById('cabinet_id')?.addEventListener('change', function() {
     const cabinetId = this.value;
-    const slotSelect = document.getElementById('slot_id');
-    
-    slotSelect.innerHTML = '<option value="">เลือกช่องจัดเก็บ</option>';
-    
-    if (cabinetId) {
-        fetch(`get_slots.php?cabinet_id=${cabinetId}`)
-            .then(response => response.json())
-            .then(data => {
-                data.forEach(slot => {
-                    if (!slot.is_occupied) {
-                        const option = document.createElement('option');
-                        option.value = slot.id;
-                        option.textContent = slot.slot_name;
-                        slotSelect.appendChild(option);
-                    }
-                });
-            });
-    }
 });
 </script>
 
